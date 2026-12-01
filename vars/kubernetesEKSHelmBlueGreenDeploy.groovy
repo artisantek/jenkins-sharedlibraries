@@ -1,4 +1,12 @@
 def call(String helmChartName, String imageRepository, String imageTag, String kubernetesNamespace = 'prod', int slotReplicas = 2, String chartPath = 'helm') {
+    def resolvedRepo = imageRepository
+    def resolvedTag = imageTag?.trim()
+    if (resolvedTag?.contains(':')) {
+        def splitIdx = resolvedTag.lastIndexOf(':')
+        resolvedRepo = resolvedTag.substring(0, splitIdx)
+        resolvedTag = resolvedTag.substring(splitIdx + 1)
+    }
+
     sh """
         set -e
         VALUES_JSON=\$(helm get values ${helmChartName} -n ${kubernetesNamespace} -o json 2>/dev/null || echo '{}')
@@ -13,37 +21,37 @@ def call(String helmChartName, String imageRepository, String imageTag, String k
         if [ -z "\$BLUE_TAG" ] && [ -z "\$GREEN_TAG" ]; then
             TARGET_SLOT="blue"
             ACTIVE_SLOT="blue"
-            BLUE_TAG="${imageTag}"
+            BLUE_TAG="${resolvedTag}"
             BLUE_REPLICAS="${slotReplicas}"
             GREEN_REPLICAS="0"
         elif [ "\$ACTIVE_SLOT" = "blue" ] && [ -z "\$BLUE_TAG" ]; then
             TARGET_SLOT="blue"
-            BLUE_TAG="${imageTag}"
+            BLUE_TAG="${resolvedTag}"
             BLUE_REPLICAS="${slotReplicas}"
         elif [ "\$ACTIVE_SLOT" = "green" ] && [ -z "\$GREEN_TAG" ]; then
             TARGET_SLOT="green"
-            GREEN_TAG="${imageTag}"
+            GREEN_TAG="${resolvedTag}"
             GREEN_REPLICAS="${slotReplicas}"
         elif [ "\$ACTIVE_SLOT" = "blue" ]; then
             TARGET_SLOT="green"
-            GREEN_TAG="${imageTag}"
+            GREEN_TAG="${resolvedTag}"
             GREEN_REPLICAS="${slotReplicas}"
         else
             TARGET_SLOT="blue"
-            BLUE_TAG="${imageTag}"
+            BLUE_TAG="${resolvedTag}"
             BLUE_REPLICAS="${slotReplicas}"
         fi
 
-        echo "Live activeSlot=\$ACTIVE_SLOT | Deploying ${imageTag} to slot=\$TARGET_SLOT"
+        echo "Live activeSlot=\$ACTIVE_SLOT | Deploying ${resolvedRepo}:${resolvedTag} to slot=\$TARGET_SLOT"
 
         helm upgrade --install ${helmChartName} ${chartPath} \\
             --namespace ${kubernetesNamespace} --create-namespace \\
             -f ${chartPath}/values.yaml -f ${chartPath}/values/PROD.yaml \\
             --set blueGreen.activeSlot="\$ACTIVE_SLOT" \\
-            --set blueGreen.slots.blue.imageRepository="${imageRepository}" \\
+            --set blueGreen.slots.blue.imageRepository="${resolvedRepo}" \\
             --set blueGreen.slots.blue.imageTag="\$BLUE_TAG" \\
             --set blueGreen.slots.blue.replicas="\$BLUE_REPLICAS" \\
-            --set blueGreen.slots.green.imageRepository="${imageRepository}" \\
+            --set blueGreen.slots.green.imageRepository="${resolvedRepo}" \\
             --set blueGreen.slots.green.imageTag="\$GREEN_TAG" \\
             --set blueGreen.slots.green.replicas="\$GREEN_REPLICAS" \\
             --wait --timeout 5m
